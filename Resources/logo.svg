@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- PB-Logo-Muster: dunkle Kachel, Symbol als Strich in der Farbe des Plugins (Strich 12, runde Enden).
+       Reverb 4D: ein Raum als Würfel in der Schräge, darin die Quelle als Punkt. -->
+  <rect x="4" y="4" width="248" height="248" rx="56" fill="#111111"/>
+  <rect x="4.5" y="4.5" width="247" height="247" rx="55.5" fill="none" stroke="#ffffff" stroke-opacity="0.08"/>
+  <g fill="none" stroke="#5eead4" stroke-width="12" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M128 52 L194 90 L194 166 L128 204 L62 166 L62 90 Z"/>
+    <path d="M62 90 L128 128 L194 90 M128 128 L128 204" stroke-opacity="0.5"/>
+  </g>
+  <circle cx="128" cy="92" r="12" fill="#5eead4"/>
+</svg>

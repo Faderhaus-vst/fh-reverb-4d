@@ -1,0 +1,7 @@
+build/
+build-test/
+.vs/
+*.user
+*.log
+snapshots/
+PbReverb3D.vst3.zip

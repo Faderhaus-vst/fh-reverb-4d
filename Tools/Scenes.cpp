@@ -1,0 +1,131 @@
+// Rendert den Editor für jede Raumart in ein PNG (Draufsicht und 3D) - zur Prüfung der Bilder ohne DAW.
+// Nicht Teil des ausgelieferten Plugins.
+//
+//   PbReverb3DScenes.exe <ordner> [light|dark]
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include "DesignSystem.h"
+#include "RoomView.h"
+#include <cstdlib>
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
+
+namespace
+{
+    void setParam (juce::AudioProcessor& processor, const juce::String& id, float value)
+    {
+        for (auto* p : processor.getParameters())
+            if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (p))
+                if (ranged->paramID == id)
+                    ranged->setValueNotifyingHost (ranged->convertTo0to1 (value));
+    }
+
+    void render (juce::AudioProcessor& processor, const juce::File& target, bool perspective, bool hallPage = false)
+    {
+        // Ansicht und Reiter wählt der Editor beim Öffnen (PB_DEMO_VIEW=3d / reverb, siehe RoomView.h)
+        juce::String view;
+        if (perspective) view << "3d ";
+        if (hallPage)    view << "reverb";
+        _putenv_s ("PB_DEMO_VIEW", view.isEmpty() ? "top" : view.toRawUTF8());
+        std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditorAndMakeActive());
+        if (editor == nullptr)
+            return;
+
+        const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.5f);
+        target.deleteFile();
+        {
+            juce::FileOutputStream out (target);
+            juce::PNGImageFormat().writeImageToStream (image, out);
+        }
+        processor.editorBeingDeleted (editor.get());
+        std::printf ("%s\n", target.getFullPathName().toRawUTF8());
+    }
+}
+
+int main (int argc, char** argv)
+{
+    if (argc < 2)
+    {
+        std::printf ("Aufruf: PbReverb3DScenes <ordner> [light|dark]\n");
+        return 2;
+    }
+
+    juce::ScopedJuceInitialiser_GUI gui;
+    if (argc > 2)
+        ds::Theme::get().setMode (ds::Theme::modeFromString (argv[2]));
+
+    const auto folder = juce::File::getCurrentWorkingDirectory().getChildFile (juce::String::fromUTF8 (argv[1]));
+    folder.createDirectory();
+
+    std::unique_ptr<juce::AudioProcessor> processor (createPluginFilter());
+    processor->setPlayConfigDetails (2, 2, 48000.0, 512);
+    processor->prepareToPlay (48000.0, 512);
+
+    for (int id = 0; id < r3d::numScenes; ++id)
+    {
+        const auto room = r3d::defaultRoom (id);
+        const auto& s = r3d::scene (id);
+        for (int field = 0; field < r3d::numRoomFields; ++field)
+            setParam (*processor, roomParamIds[field], room.v[field]);
+        setParam (*processor, "srcx", s.srcX);
+        setParam (*processor, "srcy", s.srcY);
+        setParam (*processor, "srcz", s.srcZ);
+        setParam (*processor, "srcdir", s.srcDir);
+        setParam (*processor, "pattern", (float) (id % r3d::numPatterns));
+        setParam (*processor, "mode", (float) (id % r3d::numListenerModes));
+
+        const auto name = juce::String (id + 1).paddedLeft ('0', 2);
+        render (*processor, folder.getChildFile (name + "-oben.png"), false);
+        render (*processor, folder.getChildFile (name + "-3d.png"), true);
+    }
+
+    // runder Raum
+    const auto room = r3d::defaultRoom (r3d::sceneLivingRoom);
+    for (int field = 0; field < r3d::numRoomFields; ++field)
+        setParam (*processor, roomParamIds[field], room.v[field]);
+    setParam (*processor, "shape", (float) r3d::shapeRound);
+    setParam (*processor, "mode", 0.0f);
+    render (*processor, folder.getChildFile ("13-rund-oben.png"), false);
+    render (*processor, folder.getChildFile ("13-rund-3d.png"), true);
+
+    // Spezial-Regler (1.2): dieselbe Raumart mit anderem Regler - Dachformen, Etagen, Bäume, Autos, Möbel
+    const auto special = [&] (int id, float value, const char* file, bool perspective)
+    {
+        const auto r = r3d::defaultRoom (id);
+        const auto& s = r3d::scene (id);
+        for (int field = 0; field < r3d::numRoomFields; ++field)
+            setParam (*processor, roomParamIds[field], r.v[field]);
+        setParam (*processor, "special", value);
+        setParam (*processor, "srcx", s.srcX);
+        setParam (*processor, "srcy", s.srcY);
+        setParam (*processor, "srcz", s.srcZ);
+        setParam (*processor, "mode", 0.0f);
+        render (*processor, folder.getChildFile (file), perspective);
+    };
+    special (r3d::sceneChurch, 0.5f, "15-kirche-satteldach-3d.png", true);
+    special (r3d::sceneChurch, 1.0f, "15-kirche-flach-3d.png", true);
+    special (r3d::sceneStairwell, 1.0f, "16-treppenhaus-10-etagen-3d.png", true);
+    special (r3d::sceneStairwell, 0.0f, "16-treppenhaus-1-etage-oben.png", false);
+    special (r3d::sceneForest, 1.0f, "17-wald-24-baeume-3d.png", true);
+    special (r3d::sceneForest, 0.2f, "17-wald-5-baeume-oben.png", false);
+    special (r3d::sceneCanyon, 1.0f, "18-strasse-10-autos-3d.png", true);
+    special (r3d::sceneGarage, 0.0f, "19-garage-ohne-auto-3d.png", true);
+    special (r3d::sceneBarStage, 1.0f, "20-bar-voll-3d.png", true);
+    special (r3d::sceneBarStage, 0.0f, "20-bar-leer-oben.png", false);
+    special (r3d::sceneCar, 1.0f, "21-auto-4-mitfahrer-3d.png", true);
+    special (r3d::sceneMeadow, 1.0f, "22-wiese-heuballen-3d.png", true);
+
+    // Seite "Hall" (1.1) mit einigen Einstellungen und Freeze an
+    setParam (*processor, "predelay", 35.0f);
+    setParam (*processor, "decaymul", 1.4f);
+    setParam (*processor, "lowcut", 120.0f);
+    setParam (*processor, "eqhigh", -3.0f);
+    setParam (*processor, "ducking", 0.3f);
+    setParam (*processor, "freeze", 1.0f);
+    setParam (*processor, "mixlock", 1.0f);
+    render (*processor, folder.getChildFile ("14-hall.png"), false, true);
+
+    processor->releaseResources();
+    processor = nullptr;
+    return 0;
+}
