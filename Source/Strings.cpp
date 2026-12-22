@@ -78,6 +78,9 @@ const pb::i18n::Table& pb::i18n::pluginStrings()
         { "scene.meadow",      "Meadow",         "Wiese" },
         { "scene.canyon",      "Street Canyon",  "Straßenschlucht" },
         { "scene.forest",      "Forest",         "Wald" },
+        { "scene.carPark",     "Parking Garage", "Parkhaus" },
+        { "scene.auditorium",  "Auditorium",     "Auditorium" },
+        { "scene.concertHall", "Concert Hall",   "Orchesterhalle" },
 
         // Material
         { "material.concrete", "Concrete",       "Beton" },
@@ -103,6 +106,7 @@ const pb::i18n::Table& pb::i18n::pluginStrings()
         { "special.hayBales",   "Hay Bales",   "Heuballen" },
         { "special.cars",       "Cars",        "Autos" },
         { "special.trees",      "Trees",       "Bäume" },
+        { "special.audience",   "Audience",    "Publikum" },
         { "value.bare",         "bare",             "kahl" },
         { "value.module",       "{0} module",       "{0} Modul" },
         { "value.modules",      "{0} modules",      "{0} Module" },
@@ -127,6 +131,9 @@ const pb::i18n::Table& pb::i18n::pluginStrings()
         { "value.cars",         "{0} cars",         "{0} Autos" },
         { "value.tree",         "{0} tree",         "{0} Baum" },
         { "value.trees",        "{0} trees",        "{0} Bäume" },
+        { "value.seatsEmpty",   "empty seats",      "leere Plätze" },
+        { "value.row",          "{0} row",          "{0} Reihe" },
+        { "value.rows",         "{0} rows",         "{0} Reihen" },
         { "value.count",        "{0}",              "{0}" },
         { "value.off",          "off",              "aus" },
         { "value.times",        "×{0}",             "×{0}" },

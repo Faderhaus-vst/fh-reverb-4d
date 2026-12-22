@@ -1163,6 +1163,143 @@ int main()
                          + " m²; Wiese: Heuballen werfen Echos"_s);
         }
 
+        // 1.5: Parkhaus, Auditorium, Orchesterhalle - drei deutlich verschiedene Räume; gemessen, nicht nur gerechnet
+        {
+            const auto carPark = withSpecial (sceneCarPark, scene (sceneCarPark).special);
+            const auto auditorium = withSpecial (sceneAuditorium, scene (sceneAuditorium).special);
+            const auto hall = withSpecial (sceneConcertHall, scene (sceneConcertHall).special);
+            const double tPark = measuredRt60 (carPark, 950.0, 6.0), tAud = measuredRt60 (auditorium, 950.0, 4.0), tHall = measuredRt60 (hall, 950.0, 6.0);
+            const double tChurch = rtMid (withSpecial (sceneChurch, 0.0f));
+            r.check (tAud > 0.9 && tAud < 1.5 && tHall > 1.8 && tHall < 2.4 && tPark > 2.0 && tPark < 4.0 && tChurch > 1.8 * tHall,
+                     "Parkhaus / Auditorium / Orchesterhalle: RT60 gemessen "_s + f2 (tPark) + " / " + f2 (tAud) + " / " + f2 (tHall)
+                         + " s (Kirche nach Modell: " + f2 (tChurch) + " s)");
+            r.check (std::abs (tPark / rtMid (carPark) - 1.0) < 0.15 && std::abs (tAud / rtMid (auditorium) - 1.0) < 0.15
+                         && std::abs (tHall / rtMid (hall) - 1.0) < 0.15,
+                     "  Messung passt zum Modell ("_s + f2 (rtMid (carPark)) + " / " + f2 (rtMid (auditorium)) + " / " + f2 (rtMid (hall)) + " s)");
+
+            // Direktschall frei: weder Autos noch Sitze oder Publikum stehen zwischen Quelle und Hörer (auch voll)
+            bool clear = true;
+            juce::String range;
+            for (int id : { sceneCarPark, sceneAuditorium, sceneConcertHall })
+            {
+                auto full = withSpecial (id, 1.0f);
+                full.srcX = scene (id).srcX;  full.srcY = scene (id).srcY;  full.srcZ = scene (id).srcZ;
+                const auto sc = Reverb3DDsp::buildScene (full);
+                clear = clear && Reverb3DDsp::directPath (sc, 1.0f).gain[2] > 0.99f;
+                const double empty = rtMid (withSpecial (id, 0.0f)), packed = rtMid (full);
+                clear = clear && packed < 0.95 * empty;
+                range << f2 (empty) << " -> " << f2 (packed) << " s  ";
+            }
+            r.check (clear && itemsOf (withSpecial (sceneCarPark, 1.0f), ItemKind::car) == 48
+                         && itemsOf (withSpecial (sceneConcertHall, 1.0f), ItemKind::audience) == 24
+                         && itemsOf (withSpecial (sceneAuditorium, 0.0f), ItemKind::audience) == 0,
+                     "  leer -> voll: "_s + range + "(Direktschall bleibt frei)");
+        }
+
+        // Parkhaus: größer = mehr Stellplätze und Autos in echter Größe, kleiner = weniger; nie außerhalb, nie ineinander
+        {
+            auto sized = [&] (float w, float d, int shape)
+            {
+                auto s = withSpecial (sceneCarPark, 1.0f);
+                s.room.v[fWidth] = w;  s.room.v[fDepth] = d;  s.room.v[fShape] = (float) shape;
+                return s;
+            };
+            auto cars = [&] (const Settings& s) { return itemsOf (s, ItemKind::car); };
+            bool ok = true;
+            for (float w = 1.0f; w <= 100.0f; w += 3.0f)
+                for (float d = 1.0f; d <= 100.0f; d += 3.0f)
+                    for (int shape = 0; shape < numShapes; ++shape)
+                    {
+                        const auto s = sized (w, d, shape);
+                        const auto g = geometryOf (s.room);
+                        PlacedItem items[maxItems];
+                        const int n = placeItems (s.room, items);
+                        ok = ok && n <= maxItems;
+                        for (int i = 0; i < n; ++i)
+                        {
+                            const auto& a = items[i];
+                            ok = ok && a.lo.x > -0.01f && a.lo.y > -0.01f && a.hi.x < g.W + 0.01f && a.hi.y < g.D + 0.01f;
+                            if (a.kind != ItemKind::car)
+                                continue;
+                            ok = ok && std::abs (a.hi.x - a.lo.x - 1.8f) < 0.01f;
+                            for (int k = 0; k < i; ++k)
+                                ok = ok && (items[k].kind != ItemKind::car && items[k].kind != ItemKind::concretePillar
+                                            || items[k].hi.x <= a.lo.x || items[k].lo.x >= a.hi.x || items[k].hi.y <= a.lo.y || items[k].lo.y >= a.hi.y);
+                        }
+                    }
+            const int small = cars (sized (16.0f, 17.0f, shapeRect)), normal = cars (sized (32.0f, 34.0f, shapeRect));
+            const int wide = cars (sized (48.0f, 34.0f, shapeRect)), big = cars (sized (64.0f, 68.0f, shapeRect)), huge = cars (sized (100.0f, 100.0f, shapeRect));
+            r.check (ok && small < normal && normal < wide && wide < big && big < huge,
+                     "Parkhaus: Stellplätze wachsen mit - 16x17 m: "_s + juce::String (small) + ", 32x34 m: " + juce::String (normal) + ", 48x34 m: "
+                         + juce::String (wide) + ", 64x68 m: " + juce::String (big) + ", 100x100 m: " + juce::String (huge) + " Autos");
+        }
+
+        // Auditorium und Orchesterhalle: größer = mehr Reihen und Plätze, kleiner = weniger; alles bleibt im Raum, nichts
+        // steckt ineinander, und an den Standardplätzen bleibt der Direktschall frei - auch voll besetzt
+        for (int id : { sceneAuditorium, sceneConcertHall })
+        {
+            const auto& info = scene (id);
+            auto sized = [&] (float w, float d, float h, int shape)
+            {
+                auto s = withSpecial (id, 1.0f);
+                s.room.v[fWidth] = w;  s.room.v[fDepth] = d;  s.room.v[fHeight] = h;  s.room.v[fShape] = (float) shape;
+                s.srcX = info.srcX;  s.srcY = info.srcY;  s.srcZ = info.srcZ;
+                return s;
+            };
+            auto seatsIn = [&] (const Settings& s)
+            {
+                PlacedItem items[maxItems];
+                const int n = placeItems (s.room, items);
+                int total = 0;
+                for (int i = 0; i < n; ++i)
+                    if (items[i].kind == ItemKind::seatRow)
+                        for (int k = 0; k < juce::roundToInt ((items[i].hi.x - items[i].lo.x) / seatPitch); ++k)
+                            total += isSideAisle (k) ? 0 : 1;
+                return total;
+            };
+            bool inside = true, apart = true, clear = true;
+            int most = 0;
+            juce::String blocked;
+            for (float w = 1.0f; w <= 100.0f; w += 4.5f)
+                for (float d = 1.0f; d <= 100.0f; d += 4.5f)
+                    for (float h : { 1.0f, 3.0f, 6.0f, info.height, 25.0f, 40.0f })
+                        for (int shape = 0; shape < numShapes; ++shape)
+                        {
+                            const auto s = sized (w, d, h, shape);
+                            const auto g = geometryOf (s.room);
+                            PlacedItem items[maxItems];
+                            const int n = placeItems (s.room, items);
+                            most = std::max (most, n);
+                            for (int i = 0; i < n; ++i)
+                            {
+                                const auto& a = items[i];
+                                inside = inside && a.lo.x > -0.01f && a.lo.y > -0.01f && a.lo.z > -0.01f && a.hi.x < g.W + 0.01f
+                                                && a.hi.y < g.D + 0.01f && a.hi.z < g.H + 0.01f && a.hi.z >= a.lo.z;
+                                if (a.kind == ItemKind::seatRow)
+                                    for (int k = 0; k < i; ++k)
+                                        if (items[k].kind == ItemKind::seatRow || items[k].kind == ItemKind::podium || items[k].kind == ItemKind::riser)
+                                            apart = apart && (items[k].hi.x <= a.lo.x + 0.01f || items[k].lo.x >= a.hi.x - 0.01f
+                                                              || items[k].hi.y <= a.lo.y + 0.01f || items[k].lo.y >= a.hi.y - 0.01f);
+                            }
+                            if (w >= 8.0f && d >= 8.0f && h >= 4.0f
+                                && Reverb3DDsp::directPath (Reverb3DDsp::buildScene (s), 1.0f).gain[2] < 0.99f)
+                            {
+                                clear = false;
+                                blocked = " (verdeckt bei " + f2 (w, 1) + " x " + f2 (d, 1) + " x " + f2 (h, 1) + ", Form " + juce::String (shape) + ")";
+                            }
+                        }
+            const float W = info.width, D = info.depth, H = info.height;
+            const int small = seatsIn (sized (0.5f * W, 0.5f * D, H, shapeRect)), normal = seatsIn (sized (W, D, H, shapeRect));
+            const int wide = seatsIn (sized (1.5f * W, D, H, shapeRect)), deep = seatsIn (sized (W, 1.5f * D, H, shapeRect));
+            const int big = seatsIn (sized (2.0f * W, 2.0f * D, H, shapeRect)), huge = seatsIn (sized (100.0f, 100.0f, H, shapeRect));
+            r.check (inside && apart && clear && most <= maxItems && small > 0 && small < normal && normal < wide && normal < deep && wide < big && big < huge,
+                     juce::String (info.name) + ": Plätze wachsen mit - halb so groß "_s + juce::String (small) + ", Standard " + juce::String (normal)
+                         + ", breiter " + juce::String (wide) + ", tiefer " + juce::String (deep) + ", doppelt " + juce::String (big) + ", 100x100 m "
+                         + juce::String (huge) + "; RT60 halb/normal/doppelt (voll) " + f2 (rtMid (sized (0.5f * W, 0.5f * D, H, shapeRect))) + " / "
+                         + f2 (rtMid (sized (W, D, H, shapeRect))) + " / " + f2 (rtMid (sized (2.0f * W, 2.0f * D, H, shapeRect))) + " s, höchstens "_s
+                         + juce::String (most) + " Gegenstände"_s + (inside ? "" : " NICHT IM RAUM") + (apart ? "" : " UEBERLAPPT") + blocked);
+        }
+
         // Anzeige des Reglers und Grenzen
         {
             bool fits = true;
@@ -1259,12 +1396,15 @@ int main()
     //==============================================================================
     std::printf ("\nRechenlast\n");
     {
-        auto load = [] (int mode, bool moving)
+        auto load = [] (int mode, bool moving, int sceneId = sceneStudio, float size = 0.0f)
         {
             Reverb3DDsp dsp;
             dsp.prepare (sr, 512, 2);
             Settings s;
-            s.room = defaultRoom (sceneStudio);
+            s.room = defaultRoom (sceneId);
+            if (size > 0.0f)
+                s.room.v[fWidth] = s.room.v[fDepth] = size;
+            s.room.v[fSpecial] = 1.0f;
             s.room.v[fLisMode] = (float) mode;
             auto x = pbtest::noise (10.0, sr, 0.25f);
             const auto start = std::chrono::steady_clock::now();
@@ -1283,6 +1423,11 @@ int main()
         const double spStill = load (modeSpeakers, false), spMoving = load (modeSpeakers, true);
         std::printf ("  Anteil eines Kerns bei 48 kHz: Kopfhörer %.2f %% (in Bewegung %.2f %%), Lautsprecher %.2f %% (in Bewegung %.2f %%)\n",
                      hpStill, hpMoving, spStill, spMoving);
+        std::printf ("  volles Parkhaus 100 x 100 m: %.2f %%\n", load (modeHeadphones, true, sceneCarPark, 100.0f));
+        std::printf ("  volle Säle 100 x 100 m: Auditorium %.2f %%, Orchesterhalle %.2f %%\n",
+                     load (modeHeadphones, true, sceneAuditorium, 100.0f), load (modeHeadphones, true, sceneConcertHall, 100.0f));
+        std::printf ("  volles Parkhaus %.2f %%, volle Orchesterhalle %.2f %% (Kopfhörer, in Bewegung)\n",
+                     load (modeHeadphones, true, sceneCarPark), load (modeHeadphones, true, sceneConcertHall));
         r.check (hpMoving < 10.0, "20 Instanzen passen: schlimmster Fall " + f2 (hpMoving, 2) + " % eines Kerns je Instanz (Grenze 10 %, damit langsame Build-Rechner nicht stolpern)");
     }
 

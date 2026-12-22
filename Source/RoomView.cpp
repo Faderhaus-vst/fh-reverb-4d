@@ -274,6 +274,73 @@ namespace
                 g.fillEllipse (r.reduced (r.getWidth() * 0.1f));
                 return;
 
+            case ItemKind::concretePillar:
+                g.setColour (Colour (0xffe8b92e));
+                g.fillRect (r.expanded (1.0f));
+                g.setColour (col::concrete.darker (0.3f));
+                g.fillRect (r);
+                return;
+
+            case ItemKind::bayLines:
+            {
+                g.setColour (col::porcelain.withAlpha (0.75f));
+                const int bays = jmax (1, roundToInt ((it.hi.x - it.lo.x) / 2.65f));
+                for (int i = 0; i <= bays; ++i)
+                {
+                    const float x = r.getX() + r.getWidth() * (float) i / (float) bays;
+                    g.drawLine (x, r.getY(), x, r.getBottom(), 1.2f);
+                }
+                return;
+            }
+
+            case ItemKind::opening:
+                g.setColour (col::sky);
+                g.fillRect (r.expanded (1.0f, 0.0f));
+                return;
+
+            case ItemKind::riser:
+                g.setColour (col::curtainDark.withAlpha (0.8f));
+                g.fillRect (r);
+                g.setColour (Colours::black.withAlpha (0.4f));
+                g.drawLine (r.getX(), r.getY(), r.getRight(), r.getY(), 1.0f);
+                return;
+
+            case ItemKind::seatRow:
+            {
+                const int seats = jmax (1, roundToInt ((it.hi.x - it.lo.x) / seatPitch));
+                const bool leftBlock = 0.5f * (it.lo.x + it.hi.x) < 0.5f * geo.W;
+                const float step = r.getWidth() / (float) seats;
+                for (int i = 0; i < seats; ++i)
+                {
+                    if (isSideAisle (leftBlock ? seats - 1 - i : i))
+                        continue;
+                    const Rectangle<float> seat (r.getX() + step * ((float) i + 0.08f), r.getBottom() - r.getHeight() * 0.52f, step * 0.84f, r.getHeight() * 0.42f);
+                    g.setColour (col::curtain);
+                    g.fillRect (seat);
+                    g.setColour (col::curtainDark);
+                    g.fillRect (seat.withTrimmedTop (seat.getHeight() * 0.72f));      // Lehne: hinten, vom Podium weg
+                }
+                return;
+            }
+
+            case ItemKind::audience:
+            {
+                const int seats = jmax (1, roundToInt ((it.hi.x - it.lo.x) / seatPitch));
+                const bool leftBlock = 0.5f * (it.lo.x + it.hi.x) < 0.5f * geo.W;
+                const float step = r.getWidth() / (float) seats;
+                for (int i = 0; i < seats; ++i)
+                {
+                    if (isSideAisle (leftBlock ? seats - 1 - i : i))
+                        continue;
+                    const Point<float> p (r.getX() + step * ((float) i + 0.5f), centre.y);
+                    g.setColour (itemColour (it.kind));
+                    g.fillEllipse (Rectangle<float> (step * 0.62f, step * 0.40f).withCentre (p));
+                    g.setColour (Colour (0xff4a3528));
+                    g.fillEllipse (Rectangle<float> (step * 0.30f, step * 0.30f).withCentre (p));
+                }
+                return;
+            }
+
             case ItemKind::tyres:
                 for (int i = 0; i < 2; ++i)
                 {
@@ -407,6 +474,7 @@ namespace
                 break;
             }
 
+            case ItemKind::podium:
             case ItemKind::stage:
             {
                 g.setColour (col::woodLight.withAlpha (0.9f));
@@ -475,6 +543,44 @@ namespace
                 g.fillRect (c);
                 g.setColour (col::woodDark);
                 g.fillRect (c.withHeight (h * 0.3f));
+                break;
+
+            case ItemKind::screen:
+                g.setColour (col::darker);
+                g.fillRect (c.expanded (0.0f, 1.0f));
+                g.setColour (col::porcelain);
+                g.fillRect (c.withTrimmedTop (h * 0.4f));
+                break;
+
+            case ItemKind::lectern:
+                drawWoodTop (g, c, col::wood);
+                break;
+
+            case ItemKind::balcony:
+                g.setColour (col::wood.withAlpha (0.85f));
+                g.fillRect (c);
+                g.setColour (col::curtain);
+                g.fillRect (c.getX() + 2.0f, c.getY() + h * 0.25f, w - 4.0f, h * 0.3f);
+                g.setColour (col::gold);
+                g.fillRect (c.withTrimmedTop (h * 0.9f));
+                break;
+
+            case ItemKind::organ:
+            {
+                drawWoodTop (g, c, col::woodDark);
+                g.setColour (col::metal.brighter (0.4f));
+                const int pipes = jlimit (9, 41, roundToInt (w / pxPerMetre * 2.1f)) | 1;
+                const float size = w / (float) pipes * 0.72f;
+                for (int i = 0; i < pipes; ++i)
+                    g.fillEllipse (Rectangle<float> (size, size).withCentre ({ c.getX() + w * ((float) i + 0.5f) / (float) pipes, c.getBottom() - 0.6f * size }));
+                break;
+            }
+
+            case ItemKind::orchestraSeat:
+                g.setColour (col::dark);
+                g.fillRect (c.getX() + w * 0.1f, c.getY(), w * 0.8f, h * 0.45f);
+                g.setColour (col::porcelain);
+                g.fillRect (c.getX() + w * 0.1f, c.getY() + h * 0.8f, w * 0.8f, jmax (1.5f, h * 0.12f));
                 break;
 
             case ItemKind::altar:
@@ -1642,7 +1748,7 @@ namespace
                 for (int i = 0; i < model.scene.numItems; ++i)
                 {
                     const auto& it = model.scene.items[i];
-                    if (it.kind == ItemKind::rug)
+                    if (it.kind == ItemKind::rug || it.kind == ItemKind::bayLines)
                         continue;
                     const auto a = toSide (it.lo), b = toSide (it.hi);
                     g.setColour (itemColour (it.kind).withAlpha ((0.25f + 0.35f * it.solidity) * furnish));
@@ -2019,7 +2125,7 @@ namespace
                 for (const auto& mesh : meshes)
                 {
                     const Vec3 mid = (mesh.lo + mesh.hi) * 0.5f;
-                    float depth = (Vec3 { mid.x, mid.y, mesh.lo.z } - cam.pos).length();
+                    float depth = (Vec3 { mid.x, mid.y, mesh.sortZ >= 0.0f ? mesh.sortZ : mesh.lo.z } - cam.pos).length();
                     if (mesh.flat)
                         depth += 1000.0f;       // Teppiche zuerst
 
@@ -4117,13 +4223,13 @@ namespace
                 param.get()->removeListener (this);
         }
 
-        static constexpr int cols = 3, tileH = 42, gap = 6;
+        static constexpr int cols = 3, tileH = 34, gap = 6, rowGap = 4;     // fünf Reihen, so hoch wie vorher vier
         std::function<void (int)> onPick;
 
         static int preferredHeight()
         {
             const int rows = ((int) numScenes + cols - 1) / cols;
-            return rows * tileH + (rows - 1) * gap;
+            return rows * tileH + (rows - 1) * rowGap;
         }
 
         void paint (Graphics& g) override
@@ -4215,7 +4321,7 @@ namespace
         Rectangle<float> tile (int i) const
         {
             const float tw = ((float) getWidth() - (float) ((cols - 1) * gap)) / (float) cols;
-            return { (float) (i % cols) * (tw + (float) gap), (float) (i / cols) * (float) (tileH + gap), tw, (float) tileH };
+            return { (float) (i % cols) * (tw + (float) gap), (float) (i / cols) * (float) (tileH + rowGap), tw, (float) tileH };
         }
 
         pro::ParamRef param;

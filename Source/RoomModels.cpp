@@ -197,9 +197,10 @@ namespace r3dui
     //==============================================================================
     int facingOf (const PlacedItem& it, const Geometry& g)
     {
-        if (it.kind == ItemKind::carSeat || it.kind == ItemKind::carBench || it.kind == ItemKind::person)
+        if (it.kind == ItemKind::carSeat || it.kind == ItemKind::carBench || it.kind == ItemKind::person
+            || it.kind == ItemKind::seatRow || it.kind == ItemKind::audience)
             return 1;
-        if (it.kind == ItemKind::dashboard || it.kind == ItemKind::car)
+        if (it.kind == ItemKind::dashboard || it.kind == ItemKind::car || it.kind == ItemKind::orchestraSeat || it.kind == ItemKind::lectern)
             return 0;
 
         const float w = it.hi.x - it.lo.x, d = it.hi.y - it.lo.y;
@@ -229,6 +230,14 @@ namespace r3dui
             case ItemKind::bar: case ItemKind::shelf: case ItemKind::console: case ItemKind::door: return col::woodDark;
             case ItemKind::person:    return col::fabricDark.brighter (0.3f);
             case ItemKind::hayBale:   return col::straw;
+            case ItemKind::concretePillar: return col::concrete;
+            case ItemKind::opening:   return col::sky;
+            case ItemKind::podium: case ItemKind::balcony: return col::woodLight;
+            case ItemKind::seatRow:   return col::curtain;
+            case ItemKind::audience:  return col::fabricDark.brighter (0.3f);
+            case ItemKind::riser:     return col::curtainDark;
+            case ItemKind::screen:    return col::porcelain;
+            case ItemKind::orchestraSeat: return col::dark.brighter (0.25f);
             default:                  return col::wood;
         }
     }
@@ -617,12 +626,15 @@ namespace r3dui
             case ItemKind::car:
             {
                 // Karosserie, Kabine mit Scheiben, vier Räder
+                const bool simple = geo.W * geo.D > 2200.0f;      // großes Parkhaus: viele kleine Autos, weniger Flächen
                 static const uint32 paints[] = { 0xff7f8fa6, 0xffb5463f, 0xffd8d4c8, 0xff3f6ea8, 0xff4d5560, 0xffd9a93b };
                 const Colour paint (paints[(index * 7 + 3) % 6]);
                 const float wheel = jmin (0.33f, 0.23f * h);
                 b.box ({ lo.x, lo.y, z0 + 0.6f * wheel }, { hi.x, hi.y, z0 + 0.56f * h }, paint.darker (0.1f), paint);
                 b.taperedBox ({ lo.x + 0.04f * w, lo.y + 0.2f * d, z0 + 0.56f * h }, { hi.x - 0.04f * w, hi.y - 0.26f * d, hi.z },
                               0.09f * w, 0.11f * d, 0.07f * d, col::carGlass.brighter (0.25f), paint.brighter (0.08f));
+                if (simple)
+                    break;
                 for (float u : { -0.02f, 0.9f })
                     for (float v : { 0.12f, 0.75f })
                     {
@@ -675,6 +687,183 @@ namespace r3dui
                 b.box ({ lo.x - 0.06f, lo.y - 0.02f, z0 }, { hi.x + 0.06f, hi.y, hi.z + 0.06f }, col::stoneDark);
                 b.box ({ lo.x, lo.y - 0.05f, z0 }, { hi.x, lo.y - 0.02f, hi.z }, col::woodDark, col::wood);
                 b.box ({ hi.x - 0.14f, lo.y - 0.08f, z0 + 0.95f }, { hi.x - 0.08f, lo.y - 0.05f, z0 + 1.05f }, col::metal);
+                break;
+
+            case ItemKind::concretePillar:
+                // Betonstütze mit gelb-schwarzem Anfahrschutz
+                b.box (lo, { hi.x, hi.y, z0 + 0.12f * h }, col::concrete.darker (0.1f));
+                for (int i = 0; i < 4; ++i)
+                    b.box ({ lo.x, lo.y, z0 + (0.12f + 0.08f * (float) i) * h }, { hi.x, hi.y, z0 + (0.20f + 0.08f * (float) i) * h },
+                           i % 2 == 0 ? Colour (0xffe8b92e) : col::dark);
+                b.box ({ lo.x, lo.y, z0 + 0.44f * h }, hi, col::concrete);
+                break;
+
+            case ItemKind::bayLines:
+            {
+                // Stellplatz-Markierung: weiße Striche zwischen den Plätzen
+                mesh.flat = true;
+                const int bays = jmax (1, roundToInt (w / 2.65f));
+                for (int i = 0; i <= bays; ++i)
+                {
+                    const float x = lo.x + w * (float) i / (float) bays;
+                    b.poly ({ { x - 0.06f, lo.y, 0.01f }, { x + 0.06f, lo.y, 0.01f }, { x + 0.06f, hi.y, 0.01f }, { x - 0.06f, hi.y, 0.01f } },
+                            col::porcelain, { x, cy, -1.0f });
+                }
+                break;
+            }
+
+            case ItemKind::opening:
+            {
+                // offene Seite über der Brüstung: nur von innen zu sehen, die vordere Wand bleibt durchsichtig
+                const bool left = cx < 0.5f * geo.W;
+                const float x = left ? hi.x : lo.x;
+                const Vec3 outside { left ? x - 1.0f : x + 1.0f, cy, 0.5f * (lo.z + hi.z) };
+                const int fields = jlimit (3, 12, roundToInt (d / 3.2f));
+                for (int i = 0; i < fields; ++i)
+                {
+                    const float y0 = lo.y + d * ((float) i + 0.04f) / (float) fields, y1 = lo.y + d * ((float) i + 0.96f) / (float) fields;
+                    b.poly ({ { x, y0, lo.z }, { x, y1, lo.z }, { x, y1, hi.z }, { x, y0, hi.z } }, col::sky, outside);
+                }
+                break;
+            }
+
+            case ItemKind::podium:
+                mesh.flat = true;        // zuerst zeichnen: alles andere steht darauf oder davor
+                k.box (0.0f, 0.0f, z0, 1.0f, 1.0f, hi.z, col::woodDark, col::woodLight);
+                break;
+
+            case ItemKind::riser:
+                // Stufe im Mittelgang
+                mesh.fades = false;
+                mesh.sortZ = jmax (0.0f, hi.z - 0.3f);
+                b.box (lo, hi, col::woodDark, col::curtainDark);
+                break;
+
+            case ItemKind::seatRow:
+            case ItemKind::audience:
+            {
+                // In kurzen Stücken gebaut, Unterbau, Lehnen, Sitze und Menschen je als eigener Körper: so stimmt die
+                // Reihenfolge beim Zeichnen aus jedem Blickwinkel. In sehr großen Sälen weniger Einzelheiten: Bänke
+                // statt Sitze, und nur jeder stride-te Kopf.
+                const int seats = jmax (1, roundToInt (across / seatPitch));
+                const int stride = jmax (1, (int) std::ceil (geo.W * geo.D / 1250.0f));
+                const int chunk = stride == 1 ? 3 : stride < 4 ? 4 : 6;
+                const bool people = it.kind == ItemKind::audience, leftBlock = cx < 0.5f * geo.W;
+                const float step = 1.0f / (float) seats;
+
+                // Stufe bis zum Boden: genau unter den Sitzen eines Stücks, damit sie immer vor ihnen gezeichnet wird
+                const auto addBase = [&] (int from, int to)
+                {
+                    if (people || z0 <= 0.02f)
+                        return;
+                    Mesh base;
+                    base.fades = false;
+                    base.sortZ = jmax (0.0f, z0 - 0.3f);
+                    Maker (base, frame).box (step * (float) from, 0.0f, 0.0f, step * (float) to, 1.0f, z0, col::woodDark, col::wood);
+                    out.push_back (std::move (base));
+                };
+
+                // u = 0 liegt bei facing 1 rechts: im linken Block also am Mittelgang
+                const auto fromAisle = [&] (int i) { return leftBlock ? i : seats - 1 - i; };
+                for (int first = 0; first < seats;)
+                {
+                    if (isSideAisle (fromAisle (first)))
+                    {
+                        addBase (first, first + 1);
+                        ++first;
+                        continue;
+                    }
+                    int last = first;
+                    while (last < seats && last - first < chunk && ! isSideAisle (fromAisle (last)))
+                        ++last;
+                    addBase (first, last);
+
+                    if (people)
+                    {
+                        Mesh crowd;
+                        Maker m (crowd, frame);
+                        static const uint32 shirts[] = { 0xff4a5568, 0xff8a4b52, 0xff3f6b5c, 0xffb59a6a, 0xff5b6fb0, 0xff2f3440, 0xffa8a29a };
+                        if (stride > 1)
+                            m.box (step * (float) first, 0.30f, z0, step * (float) last, 0.75f, z0 + 0.62f * h, col::fabricDark.darker (0.2f), col::fabricDark);
+                        for (int i = first; i < last; ++i)
+                        {
+                            if ((i + index) % stride != 0)
+                                continue;
+                            const float u = step * ((float) i + 0.5f), half = 0.24f * step;
+                            const int who = index * 5 + i * 2 + i / 3;
+                            const Colour shirt (shirts[who % 7]);
+                            if (stride == 1)
+                                m.box (u - half, 0.30f, z0, u + half, 0.75f, z0 + 0.62f * h, shirt.darker (0.1f), shirt);
+                            m.box (u - 0.55f * half, 0.36f, z0 + 0.66f * h, u + 0.55f * half, 0.72f, hi.z, col::skin.darker (0.1f),
+                                   who % 3 == 0 ? Colour (0xffc9a86a) : Colour (0xff4a3528));
+                        }
+                        out.push_back (std::move (crowd));
+                    }
+                    else
+                    {
+                        Mesh backs, cushions;
+                        Maker mb (backs, frame), mc (cushions, frame);
+                        const int each = stride == 1 ? 1 : last - first;
+                        for (int i = first; i < last; i += each)
+                        {
+                            const float a = step * ((float) i + 0.07f), e = step * ((float) (i + each) - 0.07f);
+                            mb.box (a, 0.10f, z0, e, 0.20f, hi.z, col::curtainDark, col::curtain);
+                            mc.box (a, 0.20f, z0 + 0.12f, e, 0.52f, z0 + 0.47f * h, col::curtainDark, col::curtain);
+                        }
+                        out.push_back (std::move (backs));
+                        out.push_back (std::move (cushions));
+                    }
+                    first = last;
+                }
+                break;
+            }
+
+            case ItemKind::screen:
+                k.box (0.0f, 0.0f, z0, 1.0f, 1.0f, hi.z, col::darker);
+                k.box (0.015f, 1.0f, z0 + 0.03f * h, 0.985f, 1.0f + 0.02f / jmax (0.05f, along), hi.z - 0.03f * h, col::porcelain);
+                break;
+
+            case ItemKind::lectern:
+                k.box (0.12f, 0.2f, z0, 0.88f, 0.85f, hi.z - 0.12f, col::woodDark, col::wood);
+                k.box (0.0f, 0.0f, hi.z - 0.12f, 1.0f, 1.0f, hi.z, col::wood, col::woodLight);
+                k.box (0.47f, 0.7f, hi.z, 0.53f, 0.78f, hi.z + 0.3f, col::dark);       // Mikrofon
+                break;
+
+            case ItemKind::balcony:
+                k.box (0.0f, 0.0f, z0, 1.0f, 1.0f, z0 + 0.2f * h, col::woodDark, col::wood);
+                k.box (0.02f, 0.25f, z0 + 0.2f * h, 0.98f, 0.55f, z0 + 0.62f * h, col::curtainDark, col::curtain);     // Sitzreihe
+                k.box (0.0f, 0.93f, z0 + 0.2f * h, 1.0f, 1.0f, hi.z - 0.08f, col::porcelain.darker (0.12f));            // Brüstung
+                k.box (0.0f, 0.90f, hi.z - 0.08f, 1.0f, 1.02f, hi.z, col::gold);
+                break;
+
+            case ItemKind::organ:
+            {
+                // Gehäuse, davor die Pfeifen: drei Türme, dazwischen niedrigere Felder
+                k.box (0.0f, 0.0f, z0, 1.0f, 0.55f, z0 + 0.72f * h, col::woodDark, col::wood);
+                k.box (0.0f, 0.55f, z0, 1.0f, 1.0f, z0 + 0.22f * h, col::woodDark, col::wood);
+                const int pipes = jlimit (9, 41, roundToInt (across * 2.1f)) | 1;
+                Mesh front;      // eigener Körper: steht immer vor dem Gehäuse
+                Builder pipeBuilder (front);
+                for (int i = 0; i < pipes; ++i)
+                {
+                    const float u = ((float) i + 0.5f) / (float) pipes;
+                    const float tower = std::abs (std::cos (twoPi * u));        // hoch außen und in der Mitte
+                    const float radius = 0.38f * across / (float) pipes;
+                    const Vec3 p = frame.at (u, 0.78f, z0 + 0.22f * h);
+                    const Colour tin = i % 2 == 0 ? col::metal.brighter (0.5f) : col::metal.brighter (0.3f);
+                    pipeBuilder.prism (2, p, radius, radius, (0.38f + 0.40f * tower) * h, 6, tin, col::gold);
+                }
+                front.sortZ = z0;
+                out.push_back (std::move (front));
+                break;
+            }
+
+            case ItemKind::orchestraSeat:
+                // Stuhl und Notenpult
+                k.box (0.1f, 0.0f, z0, 0.9f, 0.06f, z0 + 0.8f * h, col::dark, col::dark.brighter (0.2f));
+                k.box (0.1f, 0.06f, z0 + 0.32f * h, 0.9f, 0.46f, z0 + 0.4f * h, col::darker, col::dark.brighter (0.2f));
+                k.box (0.46f, 0.84f, z0, 0.54f, 0.88f, z0 + 0.75f * h, col::metal);
+                k.box (0.08f, 0.82f, z0 + 0.75f * h, 0.92f, 0.88f, hi.z, col::dark, col::porcelain);
                 break;
 
             case ItemKind::landing:

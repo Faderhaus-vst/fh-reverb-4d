@@ -50,7 +50,9 @@ namespace r3d
     enum SceneId
     {
         sceneStudio = 0, sceneBarStage, sceneLivingRoom, sceneChurch, sceneClub, sceneStairwell,
-        sceneBathroom, sceneCar, sceneGarage, sceneMeadow, sceneCanyon, sceneForest, numScenes
+        sceneBathroom, sceneCar, sceneGarage, sceneMeadow, sceneCanyon, sceneForest,
+        sceneCarPark, sceneAuditorium, sceneConcertHall,     // 1.5: hinten angehängt (gespeicherte Projekte merken sich die Nummer)
+        numScenes
     };
 
     enum class SceneKind { room, meadow, canyon, forest };
@@ -60,7 +62,9 @@ namespace r3d
         couch, armchair, desk, console, speaker, bassTrap, panel, rack, keyboard, rug, table, tableRound, stool,
         bar, stage, curtain, sideboard, shelf, plant, pew, altar, pillar, djBooth, stairs, bathtub, sink, toilet,
         carSeat, carBench, dashboard, car, workbench, tyres, tree, bush,
-        person, hayBale, door, stairBlock, landing      // 1.2: Spezial-Regler der Raumarten
+        person, hayBale, door, stairBlock, landing,     // 1.2: Spezial-Regler der Raumarten
+        concretePillar, bayLines, opening,              // 1.5: Parkhaus
+        podium, seatRow, audience, riser, screen, lectern, balcony, organ, orchestraSeat     // 1.5: Auditorium, Orchesterhalle
     };
 
     /** Einrichtungsgegenstand einer Raumart. Lage als Anteil der Raumfläche, Größe in Metern (bei der
@@ -147,6 +151,9 @@ namespace r3d
         bool round = false;
         float W = 5.0f, D = 5.0f, H = 2.5f;
         int roof = roofFlat;                 // nur die Kirche hat ein geformtes Dach; H ist dann die Firsthöhe
+        // ansteigende Reihen (Auditorium): der Mittelgang steigt von tierFront nach vorn (kleineres Y) an
+        int tiers = 0;
+        float tierFront = 0.0f, tierPitch = 1.0f, tierStep = 0.0f;
         static constexpr float eaves = 0.6f; // Wandhöhe unter Gewölbe und Satteldach als Anteil von H
 
         /** Höhe der Decke über der Stelle x (quer zum Raum): flach überall H, sonst zu den Wänden hin niedriger. */
@@ -197,7 +204,12 @@ namespace r3d
         float solidity;
     };
 
-    constexpr int maxItems = 72;
+    // Sitzreihen (Auditorium, Orchesterhalle): feste Sitzbreite; ein Reihenstück reicht vom Mittelgang zur Seite,
+    // nach je 12 Plätzen bleibt ein Platz als Seitengang frei. i zählt vom Mittelgang aus.
+    constexpr float seatPitch = 0.95f;
+    constexpr bool isSideAisle (int i) { return i % 13 == 12; }
+
+    constexpr int maxItems = 680;     // das größte Parkhaus (100 x 100 m) braucht am meisten
     int placeItems (const RoomState&, PlacedItem* out);
 
     /** Länge des Stücks der Strecke a-b, das durch den Quader läuft (Meter). */

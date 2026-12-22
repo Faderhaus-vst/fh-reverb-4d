@@ -24,6 +24,7 @@ namespace r3dui
         const juce::Colour rug (0xff7d4f6f), rugLight (0xffa9809c);
         const juce::Colour car (0xff7f8fa6), carGlass (0xff26323f);
         const juce::Colour gold (0xffd9b65a), straw (0xffd9b860), strawDark (0xffb8963f);
+        const juce::Colour concrete (0xffa3a7ac), sky (0xffa9cbe6);
         const juce::Colour skin (0xffe2b999), terracotta (0xffb5683f);
     }
 
@@ -43,6 +44,7 @@ namespace r3dui
         std::vector<Face> faces;
         r3d::Vec3 lo { 1.0e9f, 1.0e9f, 1.0e9f }, hi { -1.0e9f, -1.0e9f, -1.0e9f };
         bool flat = false;       // liegt auf dem Boden (Teppich): zuerst zeichnen
+        float sortZ = -1.0f;     // Höhe, nach der beim Zeichnen sortiert wird (< 0: Unterkante)
         bool fades = true;       // darf durchscheinend werden, wenn es hoch ist und vor dem Raum steht
     };
 
