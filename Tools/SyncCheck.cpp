@@ -7,9 +7,14 @@
 #include "RoomView.h"
 #include "PbTest.h"
 
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h>
+#ifdef _WIN32
+ #define WIN32_LEAN_AND_MEAN
+ #define NOMINMAX
+ #include <windows.h>
+#elif defined (__linux__)
+ #include <juce_events/juce_events.h>
+ namespace juce::detail { bool dispatchNextMessageOnSystemQueue (bool); }   // Ereignisschleife von JUCE unter Linux
+#endif
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
 
@@ -44,6 +49,7 @@ namespace
         const auto end = juce::Time::getMillisecondCounter() + (juce::uint32) milliseconds;
         while (juce::Time::getMillisecondCounter() < end)
         {
+           #ifdef _WIN32
             MSG msg;
             while (PeekMessageW (&msg, nullptr, 0, 0, PM_REMOVE))
             {
@@ -51,6 +57,10 @@ namespace
                 DispatchMessageW (&msg);
             }
             Sleep (2);
+           #else
+            while (juce::detail::dispatchNextMessageOnSystemQueue (true)) {}
+            juce::Thread::sleep (2);
+           #endif
         }
     }
 

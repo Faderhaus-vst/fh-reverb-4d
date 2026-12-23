@@ -12,6 +12,10 @@
  #define WIN32_LEAN_AND_MEAN
  #define NOMINMAX
  #include <windows.h>
+#elif defined (__linux__)
+ #include <fcntl.h>
+ #include <sys/mman.h>
+ #include <unistd.h>
 #endif
 
 namespace r3d
@@ -91,6 +95,19 @@ namespace r3d
                 CloseHandle (handle);
             }
         }
+       #elif defined (__linux__)
+        // gemeinsamer Speicher dieses Benutzers (/dev/shm), neu angelegt mit Nullen gefüllt
+        const int fd = shm_open (("/" + key + "-" + std::to_string (getuid())).c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+        if (fd >= 0)
+        {
+            if (ftruncate (fd, (off_t) sizeof (Block)) == 0)
+                if (void* view = mmap (nullptr, sizeof (Block), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0); view != MAP_FAILED)
+                {
+                    block = static_cast<Block*> (view);
+                    shared = true;
+                }
+            close (fd);
+        }
        #endif
 
         if (block == nullptr)
@@ -112,6 +129,8 @@ namespace r3d
         const auto seed = (uint64_t) nowMs() * 2654435761u ^ (uint64_t) (uintptr_t) this ^ ((uint64_t) counter.fetch_add (7919) << 20);
        #ifdef _WIN32
         instanceId = (uint32_t) (seed ^ ((uint64_t) GetCurrentProcessId() << 12) ^ (seed >> 29));
+       #elif defined (__linux__)
+        instanceId = (uint32_t) (seed ^ ((uint64_t) getpid() << 12) ^ (seed >> 29));
        #else
         instanceId = (uint32_t) (seed ^ (seed >> 29));
        #endif
@@ -136,6 +155,9 @@ namespace r3d
             UnmapViewOfFile (block);
             CloseHandle (static_cast<HANDLE> (mapping));
         }
+       #elif defined (__linux__)
+        if (shared)
+            munmap (block, sizeof (Block));
        #endif
     }
 

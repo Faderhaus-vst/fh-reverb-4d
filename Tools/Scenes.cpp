@@ -26,7 +26,11 @@ namespace
         juce::String view;
         if (perspective) view << "3d ";
         if (hallPage)    view << "reverb";
+       #ifdef _WIN32
         _putenv_s ("PB_DEMO_VIEW", view.isEmpty() ? "top" : view.toRawUTF8());
+       #else
+        setenv ("PB_DEMO_VIEW", view.isEmpty() ? "top" : view.toRawUTF8(), 1);
+       #endif
         std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditorAndMakeActive());
         if (editor == nullptr)
             return;
