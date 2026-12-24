@@ -4576,12 +4576,12 @@ namespace
               rays ("button.rays", [this] { return host.showRays(); }, [this] { host.setShowRays (! host.showRays()); refresh(); }),
               freeze (p.params, "freeze", "param.freeze"), mixLock (p.params, "mixlock", "param.mixlock"),
               listenerOnly (p.params, "master", "param.master"), places ("button.places"),
-              gScene ("label.scene"), gMaterial ("head.materials"), gTime ("head.time"), gSpace ("head.space"),
+              gScene ("label.scene"), gMaterial ("head.materials"), gInput ("head.input"), gTime ("head.time"), gSpace ("head.space"),
               gallery (p.params), materials (p.params),
               groupField (p.params, "group", "label.sync", 110.0f),
               presyncField (p.params, "presync", "label.presync", 110.0f),
               furnish (p.params, "furnish"), special (p.params, "special"),
-              predelay (p.params, "predelay"), lows (p.params, "dlowmul"), highs (p.params, "dhighmul"),
+              dereverb (p.params, "dereverb"), predelay (p.params, "predelay"), lows (p.params, "dlowmul"), highs (p.params, "dhighmul"),
               ducking (p.params, "ducking"), tailWidth (p.params, "tailwidth"), modulation (p.params, "modulation"),
               eqDisplay (p.params),
               length (p.params, "decaymul"), srcDir (p.params, "srcdir"), lisDir (p.params, "lisdir"),
@@ -4640,6 +4640,7 @@ namespace
             grip.setTooltip (pb::tr ("tip.panel"));
             special.setTooltipKey ("tip.special");
             presyncField.setTooltipKey ("tip.presync");
+            dereverb.setTooltipKey ("tip.dereverb");
             predelay.setTooltipKey ("tip.predelay");
             length.setTooltipKey ("tip.length");
             lows.setTooltipKey ("tip.lows");
@@ -4775,17 +4776,20 @@ namespace
             furnish.setBounds (px, ry, half, ValueSlider::height);
             special.setBounds (px + pw - half, ry, half, ValueSlider::height);
 
-            // Bereich Hall: Zeit (Pre-Delay, Takt, Länge Tiefen/Höhen), Raumbild (Breite, Modulation, Ducking)
+            // Bereich Hall: Eingang (Enthallen), Zeit (Pre-Delay, Takt, Länge Tiefen/Höhen), Raumbild (Breite, Modulation, Ducking)
             ry = pageTop;
+            gInput.setBounds (px, ry, pw, groupH);
+            ry += groupH + groupGap + 2;
+            dereverb.setBounds (px, ry, pw, ValueSlider::height);
+            ry += rowStep + 10;
             gTime.setBounds (px, ry, pw, groupH);
             ry += groupH + groupGap + 2;
             predelay.setBounds (px, ry, pw, ValueSlider::height);
             ry += rowStep;
             presyncField.setBounds (px, ry, pw, SelectRow::height);
             ry += SelectRow::height + 10;
-            lows.setBounds (px, ry, pw, ValueSlider::height);
-            ry += rowStep;
-            highs.setBounds (px, ry, pw, ValueSlider::height);
+            lows.setBounds (px, ry, half, ValueSlider::height);
+            highs.setBounds (px + pw - half, ry, half, ValueSlider::height);
             ry += rowStep + 10;
             gSpace.setBounds (px, ry, pw, groupH);
             ry += groupH + groupGap + 2;
@@ -4904,7 +4908,7 @@ namespace
             if (page == 0)
                 return { &summary, &gScene, &gallery, &gMaterial, &materials, &furnish, &special, &places };
             if (page == 1)
-                return { &gTime, &predelay, &presyncField, &lows, &highs, &gSpace, &tailWidth, &modulation, &ducking };
+                return { &gInput, &dereverb, &gTime, &predelay, &presyncField, &lows, &highs, &gSpace, &tailWidth, &modulation, &ducking };
             if (page == 2)
                 return { &eqDisplay };
             return { &groupField, &listenerOnly, &status, &others };
@@ -5103,6 +5107,7 @@ namespace
         void syncControls()
         {
             predelay.setActive (processor.isControlActive ("predelay"));
+            dereverb.setActive (processor.isControlActive ("dereverb"));
             const auto& room = model.settings.room;
             special.setCaptionKey (scene (room.sceneId()).specialName);
 
@@ -5173,14 +5178,14 @@ namespace
         CapsuleButton places;
         Grip grip;
         BoxPanel boxPanel;
-        GroupLabel gScene, gMaterial, gTime, gSpace;
+        GroupLabel gScene, gMaterial, gInput, gTime, gSpace;
         SceneGallery gallery;
         MaterialSlots materials;
         TextLine summary, status;
         InstanceList others;
         SelectRow groupField, presyncField;
         ValueSlider furnish, special;
-        ValueSlider predelay, lows, highs, ducking, tailWidth, modulation;
+        ValueSlider dereverb, predelay, lows, highs, ducking, tailWidth, modulation;
         EqDisplay eqDisplay;
         ValueSlider length, srcDir, lisDir, early, late, mix, output;
         PopoverLayer popover;

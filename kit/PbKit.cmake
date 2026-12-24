@@ -13,6 +13,7 @@
 #
 # FH Profi-Linie (23 Profi-Plugins, FhPro.h): zusätzlich PRO angeben, z.B.
 #   pb_add_plugin(PbCompressor2 NAME "FH Compressor 2" CODE Cmp2 PRO ...)
+# FH Kette (Bündel FH Vocal Strip / FH Master, FhChain.h): CHAIN angeben (schließt PRO ein).
 # Das Plugin überschreibt dann createEditor() mit einem pb::pro::Editor (ROLLOUT.md im profi-linie-handoff).
 #
 # Instrumente (MIDI rein, Audio raus, in FL ein Generator): zusätzlich SYNTH angeben, z.B.
@@ -37,7 +38,7 @@ option(PB_INSTALL_AFTER_BUILD "Plugin nach dem Bauen nach Common Files/VST3/Fade
 option(PB_TEST_BUILD "Test-Build: Name mit (test), eigene Plugin-ID" OFF)
 
 function(pb_add_plugin target)
-    cmake_parse_arguments(PB "SYNTH;PRO" "NAME;CODE;FRAME" "CATEGORIES;SOURCES;DSP_SOURCES;TEST;STRINGS" ${ARGN})
+    cmake_parse_arguments(PB "SYNTH;PRO;CHAIN" "NAME;CODE;FRAME" "CATEGORIES;SOURCES;DSP_SOURCES;TEST;STRINGS" ${ARGN})
 
     # Wörterbuch des Plugins (Source/Strings.cpp); nicht umgestellte Plugins bekommen ein leeres
     if(PB_STRINGS)
@@ -86,9 +87,16 @@ function(pb_add_plugin target)
             JUCE_VST3_CAN_REPLACE_VST2=0)
 
     # FH Profi-Linie (FhPro.h): eigener Editor pb::pro::Editor, Plugin überschreibt createEditor()
-    if(PB_PRO)
+    if(PB_PRO OR PB_CHAIN)
         target_sources(${target} PRIVATE ${PB_KIT_DIR}/FhPro.cpp)
         target_compile_definitions(${target} PRIVATE PB_PRO=1)
+    endif()
+
+    # FH Kette (FhChain.h): schlichte Hülle der Bündel FH Vocal Strip und FH Master, baut auf der Profi-Linie auf
+    # (schließt PRO ein). Der Editor leitet von pb::chain::Shell ab.
+    if(PB_CHAIN)
+        target_sources(${target} PRIVATE ${PB_KIT_DIR}/FhChain.cpp)
+        target_compile_definitions(${target} PRIVATE PB_CHAIN=1)
     endif()
 
     # Rahmen um den Editor (PbFrame.h): FRAME wood (Vintage), metal (Essentials), gold (Vocal)

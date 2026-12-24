@@ -234,5 +234,36 @@ int main()
         (*p)->releaseResources();
         p->reset();
     }
+    // Enthallen: Latenz wird gemeldet und verschwindet wieder (der Host steht hier)
+    {
+        auto e = create();
+        const int before = e->getLatencySamples();
+        set (*e, "dereverb", 1.0f);
+        render (*e, 5);
+        pump (100);
+        const int with = e->getLatencySamples();
+
+        juce::MemoryBlock project;
+        e->getStateInformation (project);
+        Instance f (createPluginFilter());
+        f->setPlayConfigDetails (2, 2, 48000.0, 512);
+        f->setStateInformation (project.getData(), (int) project.getSize());
+        f->prepareToPlay (48000.0, 512);
+        r.check (before == 0 && with == 2048 && f->getLatencySamples() == 2048 && get (*f, "dereverb") == 1.0f,
+                 "Enthallen an: 2048 Samples Latenz beim Host, nach dem Laden des Projekts sofort"_s);
+
+        // anderes Werks-Preset: Enthallen und ein gesperrter Mix bleiben
+        set (*e, "mix", 0.4f);
+        set (*e, "mixlock", 1.0f);
+        e->setCurrentProgram (4);
+        r.check (get (*e, "dereverb") == 1.0f && std::abs (get (*e, "mix") - 0.4f) < 0.001f && juce::roundToInt (get (*e, "scene")) == r3d::sceneChurch,
+                 "Werks-Preset gewechselt: neuer Raum, Enthallen und gesperrter Mix bleiben"_s);
+
+        set (*e, "dereverb", 0.0f);
+        render (*e, 5);
+        pump (100);
+        r.check (e->getLatencySamples() == 0, "Enthallen aus: wieder ohne Latenz"_s);
+    }
+
     return r.finish();
 }

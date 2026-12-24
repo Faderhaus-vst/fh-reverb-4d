@@ -3,6 +3,7 @@
 #include "RoomLink.h"
 #include "RoomView.h"
 #include "FhPro.h"
+#include "FhDereverb.h"
 
 using namespace juce;
 using namespace r3d;
@@ -63,6 +64,15 @@ public:
         output = params.getRawParameterValue ("output");
         group = params.getRawParameterValue ("group");
         master = params.getRawParameterValue ("master");
+        dereverbAmount = params.getRawParameterValue ("dereverb");
+
+        // Was zur Aufnahme gehört und nicht zum Raum, bleibt beim Wechsel des Werks-Presets stehen; gesperrter Mix immer
+        presets().keeps = [this] (const String& id, bool factory)
+        {
+            if (id == "dereverb")
+                return factory;
+            return (id == "mix" || id == "mixlock") && param ("mixlock") > 0.5f;
+        };
 
         startTimerHz (30);
     }
@@ -140,6 +150,9 @@ public:
 
         // 1.2: Spezial-Regler der Raumart (Bäume, Möbel, Autos, Etagen, Dach ...) - hinten angehängt
         layout.add (pb::percentParam ("special", "param.special", s.special));
+
+        // 1.6: Enthallen am Eingang (kit/FhDereverb.h) - hinten angehängt
+        layout.add (pb::percentParam ("dereverb", "param.dereverb", 0.0f));
         return layout;
     }
 
@@ -181,6 +194,7 @@ public:
         if (id == "shape" || id == "ceiling") return kind == SceneKind::room;
         if (id == "depth")                    return kind != SceneKind::room || room.shape() == shapeRect;
         if (id == "wall")                     return kind == SceneKind::room || kind == SceneKind::canyon;
+        if (id == "dereverb")                 return master->load() <= 0.5f;
         if (id == "pattern")                  return master->load() <= 0.5f;
         if (id == "predelay")                 return roundToInt (params.getRawParameterValue ("presync")->load()) == 0;
         return true;
@@ -235,22 +249,29 @@ public:
     {
         if (param ("freeze") > 0.5f)
             return std::numeric_limits<double>::infinity();
+        const double input = getProcessingSampleRate() > 0.0 ? dereverb.latencySamples() / getProcessingSampleRate() : 0.0;
         Reverb3DDsp::Settings s;
         s.room = ownRoom();
         s.decayMul = param ("decaymul");
         s.decayLowMul = param ("dlowmul");
         s.decayHighMul = param ("dhighmul");
         const auto rt = Reverb3DDsp::effectiveRt60 (s);
-        const double pre = Reverb3DDsp::maxSyncedPreDelayMs / 1000.0;
+        const double pre = Reverb3DDsp::maxSyncedPreDelayMs / 1000.0 + input;
         return computeAcoustics (s.room).hasTail ? 1.5 + pre + (double) jmax (rt[0], rt[1], rt[2]) : 1.5 + pre;
     }
 
     void prepareDsp (double newSampleRate, int maxBlockSize, int numChannels) override
     {
         dsp.prepare (newSampleRate, maxBlockSize, numChannels);
+        dereverb.prepare (newSampleRate, numChannels, wantsDereverb());
+        setDspLatency (dereverb.latencySamples());
     }
 
-    void resetDsp() override { dsp.reset(); }
+    void resetDsp() override
+    {
+        dereverb.reset();
+        dsp.reset();
+    }
 
     void processDsp (AudioBuffer<float>& buffer) override
     {
@@ -259,6 +280,21 @@ public:
             peak = jmax (peak, buffer.getMagnitude (ch, 0, buffer.getNumSamples()));
         if (peak > level.load())
             level.store (peak);
+
+        double hostBpm = 120.0;
+        bool playing = false;
+        if (auto* head = getPlayHead())
+            if (auto pos = head->getPosition())
+            {
+                hostBpm = pos->getBpm().orFallback (120.0);
+                playing = pos->getIsPlaying();
+            }
+
+        // Enthallen: der alte Hall geht raus, bevor der Klang in den Raum kommt (und in den trockenen Anteil von Mix)
+        const bool overview = master->load() > 0.5f;    // "Nur Hörer" lässt den Ton unverändert durch
+        dereverb.process (buffer.getArrayOfWritePointers(), buffer.getNumChannels(), buffer.getNumSamples(),
+                          overview ? 0.0f : dereverbAmount->load(), overview || ! playing);
+        setDspLatency (dereverb.latencySamples());
 
         Reverb3DDsp::Settings s;
         if (! link.groupRoom (s.room))      // in einer Sync-Gruppe gilt deren Raum und Hörer, sofort
@@ -278,12 +314,7 @@ public:
         const int sync = roundToInt (param ("presync"));
         if (sync > 0)
         {
-            double bpm = 120.0;
-            if (auto* head = getPlayHead())
-                if (auto pos = head->getPosition())
-                    if (auto b = pos->getBpm())
-                        bpm = *b;
-            s.preDelayMs = Reverb3DDsp::syncedPreDelayMs (sync, bpm);
+            s.preDelayMs = Reverb3DDsp::syncedPreDelayMs (sync, hostBpm);
         }
         else
         {
@@ -343,6 +374,8 @@ public:
     void setShowRays (bool on) override  { params.state.setProperty ("showRays", on, nullptr); }
 
 private:
+    bool wantsDereverb() const   { return dereverbAmount->load() > 0.0f && master->load() <= 0.5f; }
+
     RoomState ownRoom() const
     {
         RoomState r;
@@ -427,6 +460,7 @@ private:
         }
     }
 
+    fh::DereverbInsert dereverb;
     Reverb3DDsp dsp;
     RoomLink link;
 
@@ -442,6 +476,7 @@ private:
     std::atomic<float>* output = nullptr;
     std::atomic<float>* group = nullptr;
     std::atomic<float>* master = nullptr;
+    std::atomic<float>* dereverbAmount = nullptr;
 
     std::atomic<float> level { 0.0f };
     float shownLevel = 0.0f;

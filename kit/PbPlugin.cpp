@@ -358,7 +358,13 @@ namespace pb
         if (auto xml = getXmlFromBinary (data, size))
             if (xml->hasTagName (params.state.getType()))
             {
-                params.replaceState (ValueTree::fromXml (*xml));
+                const auto tree = ValueTree::fromXml (*xml);
+                params.replaceState (tree);
+                // Parameter, die der Zustand noch nicht kennt: Wert vom Plugin (sonst behielten sie den alten Wert)
+                for (auto* p : getParameters())
+                    if (auto* ranged = dynamic_cast<RangedAudioParameter*> (p))
+                        if (! tree.getChildWithProperty ("id", ranged->getParameterID()).isValid())
+                            ranged->setValueNotifyingHost (valueForMissingParameter (ranged->getParameterID(), ranged->getDefaultValue()));
                 presets().stateRestored();
             }
     }

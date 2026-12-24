@@ -48,6 +48,7 @@ const pb::i18n::Table& pb::i18n::pluginStrings()
         { "param.freeze",     "Freeze",           "Freeze" },
         { "param.mixlock",    "Lock Mix",         "Mix sperren" },
         { "param.special",    "Scene",            "Szene" },
+        { "param.dereverb",   "De-Reverb",        "Enthallen" },
         { "unit.degrees",     "°",                "°" },
 
         // Auswahl (Reihenfolge der Einträge steht im Plugin und bleibt)
@@ -150,6 +151,7 @@ const pb::i18n::Table& pb::i18n::pluginStrings()
         { "head.source",        "Source",            "Quelle" },
         { "head.listener",      "Listener",          "Hörer" },
         { "head.instances",     "Instances",         "Instanzen" },
+        { "head.input",         "Input",             "Eingang" },
         { "head.time",          "Time",              "Zeit" },
         { "head.image",         "Image",             "Bild" },
         { "head.eq",            "EQ on the Reverb",  "EQ auf dem Hall" },
@@ -254,6 +256,12 @@ const pb::i18n::Table& pb::i18n::pluginStrings()
                              "the listener and all sources of the group.",
                              "Diese Instanz lässt den Ton unverändert durch und dient nur dazu, Raum, Hörer und alle Quellen "
                              "der Gruppe zu sehen und zu verschieben." },
+        { "tip.dereverb",    "Removes as much of the reverb already in the sound as possible before it enters the new room. "
+                             "Adds latency (about 45 ms), the host compensates for it. At 0 it is off and adds none. "
+                             "Sounds that ring out for long (piano, cymbals) get shorter too.",
+                             "Nimmt so viel Hall wie möglich aus dem Klang, bevor er in den neuen Raum kommt. "
+                             "Das braucht Latenz (etwa 45 ms), die der Host ausgleicht. Bei 0 ist es aus und kostet keine. "
+                             "Klänge, die lange ausklingen (Klavier, Becken), werden dabei auch kürzer." },
         { "tip.predelay",    "Pre-Delay: the room (early reflections and tail) starts later, the direct sound stays",
                              "Pre-Delay: der Raum (frühe Reflexionen und Fahne) setzt später ein, der Direktschall bleibt" },
         { "tip.presync",     "Pre-Delay in time with the DAW (Free: time in ms)",

@@ -213,6 +213,14 @@ namespace pb
         /** Presets laden/speichern (Message-Thread). */
         PresetManager& presets();
 
+        /** Wert (normiert) für einen Parameter, der in einem älteren Zustand oder Nutzer-Preset noch fehlt (neu
+            dazugekommen). Standard: sein Standardwert. Beispiel FH Master: ein neues Modul ist in neuen Instanzen
+            in der Kette, in alten Projekten nicht. */
+        virtual float valueForMissingParameter (const juce::String& /*parameterId*/, float defaultNormalised) const
+        {
+            return defaultNormalised;
+        }
+
         /** Plugin-Farbe pc (Schema §4): Kennstreifen, Reglerbogen, LEDs, Bypass-Symbol, Anzeige. */
         virtual juce::Colour getPluginColour() const { return ds::AluTheme::aluIndigo(); }
 

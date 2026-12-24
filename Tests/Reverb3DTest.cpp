@@ -4,6 +4,7 @@
 // Material, links/rechts folgt dem Ort, draußen gibt es keine Hallfahne, keine Latenz, keine Knackser,
 // und zwei Instanzen teilen sich über Shared Memory Raum und Hörer.
 
+#include "FhDereverb.h"
 #include "Reverb3DDsp.h"
 #include "RoomLink.h"
 #include "PbTest.h"
@@ -1510,6 +1511,161 @@ int main()
         RoomState roomD = defaultRoom (sceneMeadow);
         r.check (d->setGroup (1, roomD) && roomD.v[fHeight] == 7.0f && roomD.v[fWidth] == 23.5f,
                  "neue Instanz tritt der Gruppe bei und bekommt den aktuellen Stand");
+    }
+
+    //==============================================================================
+    // Enthallen am Eingang (kit/FhDereverb.h)
+    {
+        // Testklang: kurze Silben (Obertöne auf wechselnder Tonhöhe) mit Pausen, Raum = Direktschall + Rauschfahne
+        const auto syllables = [] (double rate)
+        {
+            Buffer x (2, (int) (12.0 * rate));
+            x.clear();
+            double phase = 0.0;
+            for (int i = 0; i < x.getNumSamples(); ++i)
+            {
+                const double t = i / rate, beat = std::fmod (t, 0.75);
+                const double env = beat < 0.18 ? std::sin (juce::MathConstants<double>::pi * beat / 0.18) : 0.0;
+                phase += 130.0 * (1.0 + 0.12 * (double) ((int) (t / 0.75) % 5)) / rate;
+                double v = 0.0;
+                for (int h = 1; h <= 24; ++h)
+                    v += std::sin (juce::MathConstants<double>::twoPi * phase * h) / h;
+                x.setSample (0, i, (float) (0.2 * env * v));
+                x.setSample (1, i, (float) (0.1 * env * v));       // rechts halb so laut: das Bild muss stehen bleiben
+            }
+            return x;
+        };
+
+        const auto withTail = [] (const Buffer& dry, double rate, double rt60)
+        {
+            // diffuser Raum: Direktschall (im Eingang) und exponentielles Rauschen ab 10 ms, zusammen gleich laut
+            const int length = (int) (1.1 * rt60 * rate), n = dry.getNumSamples();
+            int order = 1;
+            while ((1 << order) < n + length)
+                ++order;
+            const int size = 1 << order;
+            std::vector<float> x ((size_t) size * 2, 0.0f), h ((size_t) size * 2, 0.0f);
+            juce::Random random (3);
+            double energy = 0.0;
+            for (int i = (int) (0.01 * rate); i < length; ++i)
+            {
+                h[(size_t) i] = (random.nextFloat() - 0.5f) * (float) std::pow (10.0, -3.0 * i / (rate * rt60));
+                energy += (double) h[(size_t) i] * h[(size_t) i];
+            }
+            for (auto& v : h)
+                v /= (float) std::sqrt (energy);
+            std::copy (dry.getReadPointer (0), dry.getReadPointer (0) + n, x.begin());
+            juce::dsp::FFT fft (order);
+            fft.performRealOnlyForwardTransform (x.data());
+            fft.performRealOnlyForwardTransform (h.data());
+            for (int i = 0; i < size; ++i)
+            {
+                const std::complex<float> product = std::complex<float> (x[(size_t) (2 * i)], x[(size_t) (2 * i + 1)])
+                                                  * std::complex<float> (h[(size_t) (2 * i)], h[(size_t) (2 * i + 1)]);
+                x[(size_t) (2 * i)] = product.real();
+                x[(size_t) (2 * i + 1)] = product.imag();
+            }
+            fft.performRealOnlyInverseTransform (x.data());
+            Buffer y (dry);
+            y.addFrom (0, 0, x.data(), n);
+            y.addFrom (1, 0, x.data(), n, 0.5f);
+            return y;
+        };
+
+        const auto dereverbed = [] (Buffer x, double rate, float amount, int block)
+        {
+            fh::Dereverb d;
+            d.prepare (rate, 2);
+            const int latency = d.latencySamples(), n = x.getNumSamples();
+            x.setSize (2, n + latency, true, true);
+            for (int pos = 0; pos < x.getNumSamples(); pos += block)
+            {
+                float* data[] { x.getWritePointer (0, pos), x.getWritePointer (1, pos) };
+                d.process (data, 2, juce::jmin (block, x.getNumSamples() - pos), amount);
+            }
+            Buffer y (2, n);
+            for (int ch = 0; ch < 2; ++ch)
+                y.copyFrom (ch, 0, x, ch, latency, n);
+            return y;
+        };
+
+        // Pegel in den Pausen (0,40 .. 0,70 s nach jedem Silbenanfang) und auf den Silben, ab Sekunde 6
+        const auto levelIn = [] (const Buffer& b, double rate, double from, double to)
+        {
+            double sum = 0.0;
+            int n = 0;
+            for (int i = (int) (6.0 * rate); i < b.getNumSamples(); ++i)
+            {
+                const double beat = std::fmod (i / rate, 0.75);
+                if (beat >= from && beat < to) { sum += (double) b.getSample (0, i) * b.getSample (0, i); ++n; }
+            }
+            return (float) (10.0 * std::log10 (sum / juce::jmax (1, n) + 1.0e-15));
+        };
+
+        for (double rate : { 44100.0, 48000.0, 96000.0 })
+        {
+            const auto dry = syllables (rate);
+            const auto room = withTail (dry, rate, 1.5);
+            const auto off = dereverbed (room, rate, 0.0f, 512);
+            float worst = 0.0f;
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < room.getNumSamples(); ++i)
+                    worst = juce::jmax (worst, std::abs (off.getSample (ch, i) - room.getSample (ch, i)));
+            const auto kHz = " (" + pbtest::fmt ((float) rate / 1000.0f, 1) + " kHz)";
+            r.check (worst < 1.0e-5f, "Enthallen 0 %: Klang unverändert, nur um die gemeldete Latenz später"_s + kHz);
+
+            const auto on = dereverbed (room, rate, 1.0f, 512);
+            const float tailDown = levelIn (room, rate, 0.40, 0.70) - levelIn (on, rate, 0.40, 0.70);
+            const float soundDown = levelIn (room, rate, 0.02, 0.16) - levelIn (on, rate, 0.02, 0.16);
+            // schwerer Fall: kurze Silben, kurze Pausen, Fahne so laut wie der Klang. Gemessen 7 .. 9 dB; die Grenze
+            // schützt nur vor Rückschritten (Gesang mit längeren Pausen: 12 .. 17 dB).
+            r.check (tailDown > 6.0f && soundDown < 3.0f && pbtest::allFinite (on),
+                     "Enthallen 100 %: Hall in den Pausen "_s + pbtest::fmt (tailDown, 1) + " dB leiser, Klang "
+                         + pbtest::fmt (soundDown, 1) + " dB" + kHz);
+        }
+
+        const auto dry = syllables (sr), room = withTail (dry, sr, 1.5);
+        const auto dryOut = dereverbed (dry, sr, 1.0f, 512);
+        r.check (std::abs (levelIn (dryOut, sr, 0.02, 0.16) - levelIn (dry, sr, 0.02, 0.16)) < 1.0f,
+                 "Enthallen 100 % auf trockenem Klang: Pegel bleibt ("_s
+                     + pbtest::fmt (levelIn (dryOut, sr, 0.02, 0.16) - levelIn (dry, sr, 0.02, 0.16), 2) + " dB)");
+
+        const auto a = dereverbed (room, sr, 1.0f, 512), b = dereverbed (room, sr, 1.0f, 77);
+        float blockError = 0.0f, imageError = 0.0f;
+        for (int i = 0; i < a.getNumSamples(); ++i)
+        {
+            blockError = juce::jmax (blockError, std::abs (a.getSample (0, i) - b.getSample (0, i)));
+            imageError = juce::jmax (imageError, std::abs (a.getSample (1, i) - 0.5f * a.getSample (0, i)));
+        }
+        r.check (blockError < 1.0e-5f, "Enthallen: Ergebnis hängt nicht von der Blockgröße ab"_s);
+        r.check (imageError < 1.0e-4f, "Enthallen: Stereobild bleibt stehen (beide Kanäle gleich gedämpft)"_s);
+
+        // Einschleifpunkt: aus = keine Latenz und Bit für Bit gleich, Einschalten ohne Knacks
+        fh::DereverbInsert insert;
+        insert.prepare (sr, 2, false);
+        auto x = pbtest::sine (220.0, 2.0, sr, 0.5f);
+        const auto original = x;
+        const float normalStep = pbtest::maxStep (x);
+        bool untouched = true, playingKeeps = false;
+        int latencyOff = -1, latencyOn = -1;
+        for (int pos = 0; pos + 256 <= x.getNumSamples(); pos += 256)
+        {
+            float* data[] { x.getWritePointer (0, pos), x.getWritePointer (1, pos) };
+            const float amount = pos < 24000 ? 0.0f : pos < 60000 ? 0.01f : 0.0f;
+            insert.process (data, 2, 256, amount, pos > 80000);
+            if (pos + 256 < 24000)
+            {
+                latencyOff = insert.latencySamples();
+                for (int i = pos; i < pos + 256; ++i)
+                    untouched = untouched && x.getSample (0, i) == original.getSample (0, i);
+            }
+            if (pos > 30000 && pos < 60000) latencyOn = insert.latencySamples();
+            if (pos > 61000 && pos < 80000) playingKeeps = insert.latencySamples() == latencyOn;
+        }
+        r.check (latencyOff == 0 && untouched, "Enthallen aus: keine Latenz, Klang Bit für Bit gleich"_s);
+        r.check (latencyOn == fh::Dereverb::latencySamplesFor (sr) && playingKeeps && insert.latencySamples() == 0,
+                 "Enthallen an: Latenz gemeldet; Regler auf 0 schaltet sie erst ab, wenn der Host steht"_s);
+        r.check (pbtest::maxStep (x) < 1.5f * normalStep, "Enthallen an- und ausschalten knackst nicht"_s);
     }
 
     return r.finish();

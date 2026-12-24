@@ -110,6 +110,10 @@ namespace pb
 
         std::function<void()> onChange;   // Name/Liste geändert (Editor zeichnet neu)
 
+        /** Optional: true = dieser Parameter bleibt beim Laden stehen (z.B. gesperrter Mix). factory: Werks-Preset
+            oder "Standard", sonst ein eigenes Preset aus einer Datei. */
+        std::function<bool (const juce::String& parameterId, bool factory)> keeps;
+
         /** Setzt einen Wert in Anzeige-Einheit (Prozent 0..100) - auch für Tests nützlich. */
         static float toNormalised (juce::RangedAudioParameter&, float displayValue);
 
@@ -143,10 +147,18 @@ namespace pb
         /** Dialog "Speichern unter". */
         void saveAs();
 
+        /** Speichern-Symbol/Strg+S: ist ein eigenes Preset geladen und geändert, wird es überschrieben (wie
+            "Speichern"), sonst öffnet "Speichern unter". Bei offenem Dialog nichts. */
+        void save();
+
+        /** Taste für save(): erscheint im Menü neben dem Eintrag, den sie auslöst. */
+        void setSaveShortcut (juce::KeyPress k)   { saveShortcut = k; }
+
     private:
         PresetManager& manager;
         juce::Component::SafePointer<juce::Component> owner;
         std::unique_ptr<juce::AlertWindow> dialog;
+        juce::KeyPress saveShortcut;
         std::shared_ptr<PresetMenu*> alive { std::make_shared<PresetMenu*> (this) };
 
         JUCE_DECLARE_NON_COPYABLE (PresetMenu)
